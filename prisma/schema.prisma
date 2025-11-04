@@ -1,15 +1,202 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
-  provider = "prisma-client"
-  output   = "../generated/prisma"
+  provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPERADMIN
+  ADMIN
+  RESIDENT
+}
+
+enum ResStatus {
+  PENDING
+  APPROVED
+  CANCELLED
+}
+
+enum ChargeStatus {
+  PENDING
+  PAID
+  OVERDUE
+}
+
+enum AudienceType {
+  COMMUNITY
+  TOWER
+  UNIT
+}
+
+model Community {
+  id        String   @id @default(cuid())
+  name      String
+  rules     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  units         Unit[]
+  users         User[]
+  areas         Area[]
+  announcements Announcement[]
+  invitations   Invitation[]
+
+  @@map("communities")
+}
+
+model Unit {
+  id          String   @id @default(cuid())
+  code        String
+  communityId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  residents User[]
+  charges   Charge[]
+
+  @@unique([communityId, code])
+  @@map("units")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         Role      @default(RESIDENT)
+  communityId  String?
+  unitId       String?
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  // Relations
+  community   Community?  @relation(fields: [communityId], references: [id], onDelete: SetNull)
+  unit        Unit?       @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  reservations Reservation[]
+  invitation  Invitation?
+
+  @@map("users")
+}
+
+model Area {
+  id               String   @id @default(cuid())
+  name             String
+  rules            String?
+  communityId      String
+  bufferMins       Int      @default(30)
+  weeklyHourCap    Int      @default(4)
+  minAdvanceHours  Int      @default(24)
+  maxAdvanceDays   Int      @default(60)
+  allowedWeekdays  Int[]    @default([])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  community    Community     @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  reservations Reservation[]
+
+  @@unique([communityId, name])
+  @@map("areas")
+}
+
+model Reservation {
+  id        String    @id @default(cuid())
+  areaId    String
+  userId    String
+  startAt   DateTime
+  endAt     DateTime
+  status    ResStatus @default(PENDING)
+  notes     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  // Relations
+  area Area @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([areaId, startAt])
+  @@index([userId, startAt])
+  @@map("reservations")
+}
+
+model Announcement {
+  id           String       @id @default(cuid())
+  title        String
+  body         String
+  communityId  String
+  audienceType AudienceType @default(COMMUNITY)
+  audienceRef  String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  // Relations
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@index([communityId, createdAt])
+  @@map("announcements")
+}
+
+model Charge {
+  id        String       @id @default(cuid())
+  unitId    String
+  concept   String
+  amount    Decimal(10, 2)
+  dueDate   DateTime
+  status    ChargeStatus @default(PENDING)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  // Relations
+  unit     Unit      @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([unitId, dueDate])
+  @@index([status])
+  @@map("charges")
+}
+
+model Payment {
+  id         String        @id @default(cuid())
+  chargeId   String
+  amount     Decimal(10, 2)
+  paidAt     DateTime      @default(now())
+  method     String
+  receiptUrl String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  // Relations
+  charge Charge @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+
+  @@index([chargeId, paidAt])
+  @@map("payments")
+}
+
+model Invitation {
+  id        String   @id @default(cuid())
+  email     String
+  role      Role
+  communityId String
+  unitId    String?
+  usedBy    String?
+  usedAt    DateTime?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  // Relations
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [usedBy], references: [id], onDelete: SetNull)
+
+  @@unique([email, communityId])
+  @@map("invitations")
 }
