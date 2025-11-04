@@ -150,7 +150,7 @@ model Charge {
   id        String       @id @default(cuid())
   unitId    String
   concept   String
-  amount    Decimal(10, 2)
+  amount    Decimal      @db.Decimal(10, 2)
   dueDate   DateTime
   status    ChargeStatus @default(PENDING)
   createdAt DateTime     @default(now())
