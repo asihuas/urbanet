@@ -150,7 +150,7 @@ model Charge {
   id        String       @id @default(cuid())
   unitId    String
   concept   String
-  amount    Decimal      @db.Decimal(10, 2)
+  amount    Float // Use Float for SQLite
   dueDate   DateTime
   status    ChargeStatus @default(PENDING)
   createdAt DateTime     @default(now())
