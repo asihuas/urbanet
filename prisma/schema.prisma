@@ -97,7 +97,7 @@ model Area {
   weeklyHourCap    Int      @default(4)
   minAdvanceHours  Int      @default(24)
   maxAdvanceDays   Int      @default(60)
-  allowedWeekdays  Int[]    @default([])
+  allowedWeekdays  String   @default("") // JSON string of array for SQLite
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
