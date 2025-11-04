@@ -1,0 +1,1964 @@
+openapi: 3.1.0
+info:
+  title: UrbaNet API
+  description: |
+    Residential Community Management SaaS API
+
+    ## Overview
+    UrbaNet is a comprehensive solution for managing residential communities, providing tools for:
+    - User and role management
+    - Common area reservations
+    - Community announcements
+    - Charge and payment processing
+    - Multi-community support
+
+    ## Authentication
+    All API endpoints (except `/api/auth/login`, `/api/auth/register`, and `/api/docs/json`) require authentication using JWT tokens.
+
+    Include the token in the Authorization header:
+    ```
+    Authorization: Bearer <your-jwt-token>
+    ```
+
+    ## Roles
+    - **SUPERADMIN**: Can manage all communities, users, and system-wide settings
+    - **ADMIN**: Can manage their assigned community, units, areas, users, charges, and announcements
+    - **RESIDENT**: Can make reservations, view announcements, and manage payments for their unit
+
+    ## Rate Limiting
+    API requests are limited to 100 requests per minute per authenticated user.
+
+    ## Pagination
+    List endpoints support pagination with `page` and `pageSize` query parameters.
+    Default page size is 20, maximum is 100.
+
+    ## Error Handling
+    All errors follow this format:
+    ```json
+    {
+      "ok": false,
+      "error": {
+        "code": "ERROR_CODE",
+        "message": "Human readable error description",
+        "details": { /* additional error context */ }
+      }
+    }
+    ```
+  version: 1.0.0
+  contact:
+    name: UrbaNet Support
+    email: support@urbanet.com
+    url: https://urbanet.com/support
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:3000
+    description: Development server
+  - url: https://api.urbanet.com
+    description: Production server
+
+tags:
+  - name: Authentication
+    description: User authentication and authorization
+  - name: Users
+    description: User management and profiles
+  - name: Communities
+    description: Community management
+  - name: Units
+    description: Residential unit management
+  - name: Areas
+    description: Common area management and configuration
+  - name: Reservations
+    description: Area reservation system with business rules
+  - name: Announcements
+    description: Community communications
+  - name: Charges
+    description: Financial charge management
+  - name: Payments
+    description: Payment processing and records
+  - name: Documentation
+    description: API documentation and schemas
+
+paths:
+  /api/auth/register:
+    post:
+      tags: [Authentication]
+      summary: User registration by invitation
+      description: Register a new user using a valid invitation code
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            examples:
+              successful:
+                summary: Valid registration request
+                value:
+                  email: "new.resident@example.com"
+                  password: "SecurePass123!"
+                  name: "John Doe"
+                  invitationId: "inv_123456789"
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              examples:
+                successful:
+                  summary: Registration completed
+                  value:
+                    ok: true
+                    data:
+                      user:
+                        id: "user_123"
+                        email: "new.resident@example.com"
+                        name: "John Doe"
+                        role: "RESIDENT"
+                        communityId: "community_123"
+                        unitId: "unit_123"
+                        isActive: true
+                        createdAt: "2024-01-15T10:30:00Z"
+                        updatedAt: "2024-01-15T10:30:00Z"
+                      token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: User already exists or invitation invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                user_exists:
+                  summary: Email already registered
+                  value:
+                    ok: false
+                    error:
+                      code: "USER_EXISTS"
+                      message: "User with this email already exists"
+
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: User login
+      description: Authenticate user with email and password
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              valid_credentials:
+                summary: Valid login attempt
+                value:
+                  email: "user@example.com"
+                  password: "SecurePass123!"
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              examples:
+                successful_login:
+                  summary: Authentication successful
+                  value:
+                    ok: true
+                    data:
+                      user:
+                        id: "user_123"
+                        email: "user@example.com"
+                        name: "John Doe"
+                        role: "RESIDENT"
+                        communityId: "community_123"
+                        unitId: "unit_123"
+                        isActive: true
+                        createdAt: "2024-01-15T10:30:00Z"
+                        updatedAt: "2024-01-15T10:30:00Z"
+                      token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get current user info
+      description: Retrieve current authenticated user information
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User information retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/users:
+    get:
+      tags: [Users]
+      summary: Get users list
+      description: Retrieve paginated list of users with filtering options
+      operationId: getUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - $ref: '#/components/parameters/CommunityIdParam'
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/RoleParam'
+        - $ref: '#/components/parameters/IsActiveParam'
+        - $ref: '#/components/parameters/SearchParam'
+      responses:
+        '200':
+          description: Users retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsersListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/users/{id}:
+    patch:
+      tags: [Users]
+      summary: Update user
+      description: Update user information (Admin only)
+      operationId: updateUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdPathParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/communities:
+    post:
+      tags: [Communities]
+      summary: Create community
+      description: Create a new community (SuperAdmin only)
+      operationId: createCommunity
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCommunityRequest'
+      responses:
+        '201':
+          description: Community created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Community'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/communities/{id}:
+    get:
+      tags: [Communities]
+      summary: Get community details
+      description: Retrieve community information with statistics
+      operationId: getCommunity
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CommunityIdPathParam'
+      responses:
+        '200':
+          description: Community details retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Community'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/units:
+    get:
+      tags: [Units]
+      summary: Get units list
+      description: Retrieve paginated list of units
+      operationId: getUnits
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - $ref: '#/components/parameters/CommunityIdParam'
+        - $ref: '#/components/parameters/UnitCodeParam'
+        - $ref: '#/components/parameters/HasResidentsParam'
+      responses:
+        '200':
+          description: Units retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnitsListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [Units]
+      summary: Create unit
+      description: Create a new unit in a community
+      operationId: createUnit
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUnitRequest'
+      responses:
+        '201':
+          description: Unit created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Unit'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/areas:
+    get:
+      tags: [Areas]
+      summary: Get areas list
+      description: Retrieve paginated list of common areas
+      operationId: getAreas
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - $ref: '#/components/parameters/CommunityIdParam'
+        - $ref: '#/components/parameters/AreaNameParam'
+      responses:
+        '200':
+          description: Areas retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AreasListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [Areas]
+      summary: Create area
+      description: Create a new common area with reservation rules
+      operationId: createArea
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAreaRequest'
+      responses:
+        '201':
+          description: Area created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Area'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/areas/{id}:
+    patch:
+      tags: [Areas]
+      summary: Update area
+      description: Update area configuration and rules
+      operationId: updateArea
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AreaIdPathParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAreaRequest'
+      responses:
+        '200':
+          description: Area updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Area'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/reservations:
+    get:
+      tags: [Reservations]
+      summary: Get reservations list
+      description: Retrieve paginated list of reservations with filtering
+      operationId: getReservations
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - $ref: '#/components/parameters/AreaIdParam'
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/ReservationStatusParam'
+        - $ref: '#/components/parameters/MineParam'
+        - $ref: '#/components/parameters/DateFromParam'
+        - $ref: '#/components/parameters/DateToParam'
+      responses:
+        '200':
+          description: Reservations retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationsListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [Reservations]
+      summary: Create reservation
+      description: Create a new reservation with business rule validation
+      operationId: createReservation
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReservationRequest'
+      responses:
+        '201':
+          description: Reservation created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Reservation'
+        '400':
+          description: Business rule validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                overlap_conflict:
+                  summary: Time slot conflict
+                  value:
+                    ok: false
+                    error:
+                      code: "OVERLAP"
+                      message: "This time slot conflicts with an existing reservation"
+                      details:
+                        conflictingReservationId: "reservation_456"
+                        conflictingStart: "2024-01-20T14:00:00Z"
+                        conflictingEnd: "2024-01-20T16:00:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/announcements:
+    get:
+      tags: [Announcements]
+      summary: Get announcements list
+      description: Retrieve announcements filtered by user's audience
+      operationId: getAnnouncements
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - $ref: '#/components/parameters/CommunityIdParam'
+        - $ref: '#/components/parameters/AudienceTypeParam'
+        - $ref: '#/components/parameters/SearchParam'
+        - $ref: '#/components/parameters/DateFromParam'
+        - $ref: '#/components/parameters/DateToParam'
+      responses:
+        '200':
+          description: Announcements retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementsListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [Announcements]
+      summary: Create announcement
+      description: Create a new announcement for specific audience
+      operationId: createAnnouncement
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAnnouncementRequest'
+      responses:
+        '201':
+          description: Announcement created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Announcement'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/announcements/{id}:
+    get:
+      tags: [Announcements]
+      summary: Get announcement
+      description: Retrieve specific announcement details
+      operationId: getAnnouncement
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AnnouncementIdPathParam'
+      responses:
+        '200':
+          description: Announcement retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Announcement'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags: [Announcements]
+      summary: Update announcement
+      description: Update announcement content or audience
+      operationId: updateAnnouncement
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AnnouncementIdPathParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAnnouncementRequest'
+      responses:
+        '200':
+          description: Announcement updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Announcement'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [Announcements]
+      summary: Delete announcement
+      description: Delete an announcement
+      operationId: deleteAnnouncement
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AnnouncementIdPathParam'
+      responses:
+        '200':
+          description: Announcement deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    message: "Announcement deleted successfully"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/charges:
+    get:
+      tags: [Charges]
+      summary: Get charges list
+      description: Retrieve charges with payment status
+      operationId: getCharges
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - $ref: '#/components/parameters/UnitIdParam'
+        - $ref: '#/components/parameters/CommunityIdParam'
+        - $ref: '#/components/parameters/ChargeStatusParam'
+        - $ref: '#/components/parameters/DateFromParam'
+        - $ref: '#/components/parameters/DateToParam'
+        - $ref: '#/components/parameters/SearchParam'
+      responses:
+        '200':
+          description: Charges retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargesListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [Charges]
+      summary: Create charges
+      description: Create single or bulk charges for units
+      operationId: createCharges
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/CreateChargeRequest'
+                - $ref: '#/components/schemas/BulkChargeRequest'
+      responses:
+        '201':
+          description: Charges created successfully
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      ok:
+                        type: boolean
+                        example: true
+                      data:
+                        $ref: '#/components/schemas/Charge'
+                  - type: object
+                    properties:
+                      ok:
+                        type: boolean
+                        example: true
+                      data:
+                        type: object
+                        properties:
+                          charges:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Charge'
+                          message:
+                            type: string
+                            example: "Created 5 charges successfully"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/payments:
+    get:
+      tags: [Payments]
+      summary: Get payments list
+      description: Retrieve payment records
+      operationId: getPayments
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - $ref: '#/components/parameters/ChargeIdParam'
+        - $ref: '#/components/parameters/PaymentMethodParam'
+        - $ref: '#/components/parameters/DateFromParam'
+        - $ref: '#/components/parameters/DateToParam'
+      responses:
+        '200':
+          description: Payments retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentsListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [Payments]
+      summary: Create payment
+      description: Record a payment for a charge
+      operationId: createPayment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: Payment recorded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/docs/json:
+    get:
+      tags: [Documentation]
+      summary: Get OpenAPI specification
+      description: Retrieve the complete OpenAPI specification in JSON format
+      operationId: getOpenAPISpec
+      responses:
+        '200':
+          description: OpenAPI specification retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                description: OpenAPI 3.1.0 specification object
+        '404':
+          description: Specification not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from login endpoint
+
+  parameters:
+    PageParam:
+      in: query
+      name: page
+      description: Page number for pagination
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+      example: 1
+
+    PageSizeParam:
+      in: query
+      name: pageSize
+      description: Number of items per page (max 100)
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+
+    CommunityIdParam:
+      in: query
+      name: communityId
+      description: Filter by community ID
+      required: false
+      schema:
+        type: string
+      example: "community_123"
+
+    UnitIdParam:
+      in: query
+      name: unitId
+      description: Filter by unit ID
+      required: false
+      schema:
+        type: string
+      example: "unit_123"
+
+    AreaIdParam:
+      in: query
+      name: areaId
+      description: Filter by area ID
+      required: false
+      schema:
+        type: string
+      example: "area_123"
+
+    UserIdParam:
+      in: query
+      name: userId
+      description: Filter by user ID
+      required: false
+      schema:
+        type: string
+      example: "user_123"
+
+    RoleParam:
+      in: query
+      name: role
+      description: Filter by user role
+      required: false
+      schema:
+        type: string
+        enum: [SUPERADMIN, ADMIN, RESIDENT]
+      example: "RESIDENT"
+
+    IsActiveParam:
+      in: query
+      name: isActive
+      description: Filter by active status
+      required: false
+      schema:
+        type: boolean
+      example: true
+
+    SearchParam:
+      in: query
+      name: search
+      description: Search term for text fields
+      required: false
+      schema:
+        type: string
+      example: "pool"
+
+    DateFromParam:
+      in: query
+      name: dateFrom
+      description: Filter by date from (ISO 8601)
+      required: false
+      schema:
+        type: string
+        format: date-time
+      example: "2024-01-01T00:00:00Z"
+
+    DateToParam:
+      in: query
+      name: dateTo
+      description: Filter by date to (ISO 8601)
+      required: false
+      schema:
+        type: string
+        format: date-time
+      example: "2024-12-31T23:59:59Z"
+
+    ChargeStatusParam:
+      in: query
+      name: status
+      description: Filter by charge status
+      required: false
+      schema:
+        type: string
+        enum: [PENDING, PAID, OVERDUE]
+      example: "PENDING"
+
+    ReservationStatusParam:
+      in: query
+      name: status
+      description: Filter by reservation status
+      required: false
+      schema:
+        type: string
+        enum: [PENDING, APPROVED, CANCELLED]
+      example: "APPROVED"
+
+    AudienceTypeParam:
+      in: query
+      name: audienceType
+      description: Filter by announcement audience type
+      required: false
+      schema:
+        type: string
+        enum: [COMMUNITY, TOWER, UNIT]
+      example: "COMMUNITY"
+
+    PaymentMethodParam:
+      in: query
+      name: method
+      description: Filter by payment method
+      required: false
+      schema:
+        type: string
+        enum: [TRANSFER, CASH, CHECK, OTHER]
+      example: "TRANSFER"
+
+    MineParam:
+      in: query
+      name: mine
+      description: Filter to show only user's own items
+      required: false
+      schema:
+        type: boolean
+        example: true
+
+    UnitCodeParam:
+      in: query
+      name: code
+      description: Filter by unit code
+      required: false
+      schema:
+        type: string
+      example: "A-101"
+
+    AreaNameParam:
+      in: query
+      name: name
+      description: Filter by area name
+      required: false
+      schema:
+        type: string
+      example: "Pool"
+
+    HasResidentsParam:
+      in: query
+      name: hasResidents
+      description: Filter units by resident status
+      required: false
+      schema:
+        type: boolean
+      example: true
+
+    ChargeIdParam:
+      in: query
+      name: chargeId
+      description: Filter by charge ID
+      required: false
+      schema:
+        type: string
+      example: "charge_123"
+
+    # Path parameters
+    UserIdPathParam:
+      in: path
+      name: id
+      description: User ID
+      required: true
+      schema:
+        type: string
+      example: "user_123"
+
+    CommunityIdPathParam:
+      in: path
+      name: id
+      description: Community ID
+      required: true
+      schema:
+        type: string
+      example: "community_123"
+
+    AreaIdPathParam:
+      in: path
+      name: id
+      description: Area ID
+      required: true
+      schema:
+        type: string
+      example: "area_123"
+
+    AnnouncementIdPathParam:
+      in: path
+      name: id
+      description: Announcement ID
+      required: true
+      schema:
+        type: string
+      example: "announcement_123"
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Unique user identifier
+          example: "user_123456789"
+        email:
+          type: string
+          format: email
+          description: User email address
+          example: "john.doe@example.com"
+        name:
+          type: string
+          description: User full name
+          example: "John Doe"
+        role:
+          type: string
+          enum: [SUPERADMIN, ADMIN, RESIDENT]
+          description: User role in the system
+          example: "RESIDENT"
+        communityId:
+          type: string
+          description: Associated community ID
+          example: "community_123456789"
+        unitId:
+          type: string
+          description: Associated unit ID
+          example: "unit_123456789"
+        isActive:
+          type: boolean
+          description: Whether the user account is active
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+          description: Account creation timestamp
+          example: "2024-01-15T10:30:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last update timestamp
+          example: "2024-01-15T10:30:00Z"
+
+    Community:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "community_123"
+        name:
+          type: string
+          description: Community name
+          example: "Sunset Apartments"
+        rules:
+          type: string
+          description: Community rules and regulations
+          example: "Pool hours: 8AM-10PM. No pets in common areas."
+        createdAt:
+          type: string
+          format: date-time
+          example: "2024-01-01T00:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2024-01-01T00:00:00Z"
+
+    Unit:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "unit_123"
+        code:
+          type: string
+          description: Unit identifier within community
+          example: "A-101"
+        communityId:
+          type: string
+          example: "community_123"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2024-01-01T00:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2024-01-01T00:00:00Z"
+
+    Area:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "area_123"
+        name:
+          type: string
+          description: Area name
+          example: "Swimming Pool"
+        rules:
+          type: string
+          description: Area-specific rules
+          example: "Maximum 8 people per reservation. No diving."
+        communityId:
+          type: string
+          example: "community_123"
+        bufferMins:
+          type: integer
+          description: Buffer time between reservations (minutes)
+          example: 30
+        weeklyHourCap:
+          type: integer
+          description: Maximum reservation hours per week
+          example: 4
+        minAdvanceHours:
+          type: integer
+          description: Minimum advance booking time (hours)
+          example: 24
+        maxAdvanceDays:
+          type: integer
+          description: Maximum advance booking time (days)
+          example: 60
+        allowedWeekdays:
+          type: array
+          items:
+            type: integer
+          description: Allowed weekdays (0=Sunday, 6=Saturday)
+          example: [1, 2, 3, 4, 5]
+        createdAt:
+          type: string
+          format: date-time
+          example: "2024-01-01T00:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2024-01-01T00:00:00Z"
+
+    Reservation:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "reservation_123"
+        areaId:
+          type: string
+          description: Reserved area ID
+          example: "area_123"
+        userId:
+          type: string
+          description: User who made the reservation
+          example: "user_123"
+        startAt:
+          type: string
+          format: date-time
+          description: Reservation start time
+          example: "2024-02-01T14:00:00Z"
+        endAt:
+          type: string
+          format: date-time
+          description: Reservation end time
+          example: "2024-02-01T16:00:00Z"
+        status:
+          type: string
+          enum: [PENDING, APPROVED, CANCELLED]
+          description: Reservation status
+          example: "APPROVED"
+        notes:
+          type: string
+          description: User notes for the reservation
+          example: "Birthday party for 6 people"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2024-01-15T10:30:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2024-01-15T10:30:00Z"
+
+    Announcement:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "announcement_123"
+        title:
+          type: string
+          description: Announcement title
+          example: "Pool Maintenance Notice"
+        body:
+          type: string
+          description: Announcement content
+          example: "The pool will be closed for maintenance on Monday."
+        communityId:
+          type: string
+          example: "community_123"
+        audienceType:
+          type: string
+          enum: [COMMUNITY, TOWER, UNIT]
+          description: Target audience type
+          example: "COMMUNITY"
+        audienceRef:
+          type: string
+          description: Reference for TOWER or UNIT targeting
+          example: "A"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2024-01-15T09:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2024-01-15T09:00:00Z"
+
+    Charge:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "charge_123"
+        unitId:
+          type: string
+          description: Billing unit ID
+          example: "unit_123"
+        concept:
+          type: string
+          description: Charge description
+          example: "Monthly Maintenance Fee"
+        amount:
+          type: number
+          format: float
+          description: Charge amount
+          example: 150.00
+        dueDate:
+          type: string
+          format: date-time
+          description: Payment due date
+          example: "2024-02-01T00:00:00Z"
+        status:
+          type: string
+          enum: [PENDING, PAID, OVERDUE]
+          description: Payment status
+          example: "PENDING"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2024-01-01T00:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2024-01-01T00:00:00Z"
+
+    Payment:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "payment_123"
+        chargeId:
+          type: string
+          description: Associated charge ID
+          example: "charge_123"
+        amount:
+          type: number
+          format: float
+          description: Payment amount
+          example: 150.00
+        method:
+          type: string
+          enum: [TRANSFER, CASH, CHECK, OTHER]
+          description: Payment method
+          example: "TRANSFER"
+        receiptUrl:
+          type: string
+          format: uri
+          description: Receipt document URL
+          example: "https://example.com/receipt.pdf"
+        paidAt:
+          type: string
+          format: date-time
+          description: Payment timestamp
+          example: "2024-01-28T14:30:00Z"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2024-01-28T14:30:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2024-01-28T14:30:00Z"
+
+    # Request schemas
+    RegisterRequest:
+      type: object
+      required: [email, password, name, invitationId]
+      properties:
+        email:
+          type: string
+          format: email
+          example: "new.user@example.com"
+        password:
+          type: string
+          minLength: 8
+          description: Must contain uppercase, lowercase, number, and special character
+          example: "SecurePass123!"
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: "John Doe"
+        invitationId:
+          type: string
+          description: Valid invitation ID
+          example: "inv_123456789"
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: "user@example.com"
+        password:
+          type: string
+          minLength: 1
+          example: "SecurePass123!"
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: "John Smith"
+        role:
+          type: string
+          enum: [ADMIN, RESIDENT]
+          description: Cannot assign SUPERADMIN via API
+          example: "ADMIN"
+        unitId:
+          type: string
+          description: Assign user to specific unit
+          example: "unit_123"
+        isActive:
+          type: boolean
+          description: Activate/deactivate user account
+          example: true
+
+    CreateCommunityRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: "Sunset Villas"
+        rules:
+          type: string
+          maxLength: 2000
+          example: "Pool hours: 7AM-10PM. No commercial activities."
+
+    CreateUnitRequest:
+      type: object
+      required: [code, communityId]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 20
+          pattern: '^[A-Za-z0-9\-]+$'
+          example: "B-205"
+        communityId:
+          type: string
+          example: "community_123"
+
+    CreateAreaRequest:
+      type: object
+      required: [name, communityId]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: "Tennis Court"
+        communityId:
+          type: string
+          example: "community_123"
+        rules:
+          type: string
+          maxLength: 2000
+          example: "Maximum 2 hours per reservation. Proper tennis attire required."
+        bufferMins:
+          type: integer
+          minimum: 0
+          default: 30
+          example: 15
+        weeklyHourCap:
+          type: integer
+          minimum: 1
+          maximum: 168
+          default: 4
+          example: 6
+        minAdvanceHours:
+          type: integer
+          minimum: 0
+          default: 24
+          example: 12
+        maxAdvanceDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          default: 60
+          example: 30
+        allowedWeekdays:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 6
+          default: []
+          description: 0=Sunday, 6=Saturday
+          example: [1, 2, 3, 4, 5, 6]
+
+    UpdateAreaRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: "Updated Area Name"
+        rules:
+          type: string
+          maxLength: 2000
+          example: "Updated rules"
+        bufferMins:
+          type: integer
+          minimum: 0
+          example: 45
+        weeklyHourCap:
+          type: integer
+          minimum: 1
+          maximum: 168
+          example: 8
+        minAdvanceHours:
+          type: integer
+          minimum: 0
+          example: 6
+        maxAdvanceDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          example: 90
+        allowedWeekdays:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 6
+          example: [0, 1, 2, 3, 4, 5, 6]
+
+    CreateReservationRequest:
+      type: object
+      required: [areaId, startAt, endAt]
+      properties:
+        areaId:
+          type: string
+          example: "area_123"
+        startAt:
+          type: string
+          format: date-time
+          example: "2024-02-01T14:00:00Z"
+        endAt:
+          type: string
+          format: date-time
+          example: "2024-02-01T16:00:00Z"
+        notes:
+          type: string
+          maxLength: 500
+          example: "Family gathering for birthday"
+
+    CreateAnnouncementRequest:
+      type: object
+      required: [title, body, communityId]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: "Pool Maintenance Notice"
+        body:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          example: "The pool will be closed for maintenance on Monday from 9AM to 12PM."
+        communityId:
+          type: string
+          example: "community_123"
+        audienceType:
+          type: string
+          enum: [COMMUNITY, TOWER, UNIT]
+          default: "COMMUNITY"
+          example: "COMMUNITY"
+        audienceRef:
+          type: string
+          description: Required when audienceType is TOWER or UNIT
+          example: "A"
+
+    UpdateAnnouncementRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: "Updated Title"
+        body:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          example: "Updated announcement content"
+        audienceType:
+          type: string
+          enum: [COMMUNITY, TOWER, UNIT]
+          example: "TOWER"
+        audienceRef:
+          type: string
+          example: "B"
+
+    CreateChargeRequest:
+      type: object
+      required: [unitId, concept, amount, dueDate]
+      properties:
+        unitId:
+          type: string
+          example: "unit_123"
+        concept:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: "Monthly Maintenance"
+        amount:
+          type: number
+          format: float
+          minimum: 0.01
+          maximum: 999999.99
+          example: 150.00
+        dueDate:
+          type: string
+          format: date-time
+          example: "2024-02-01T00:00:00Z"
+
+    BulkChargeRequest:
+      type: object
+      properties:
+        communityId:
+          type: string
+          description: Target entire community (mutually exclusive with unitIds)
+          example: "community_123"
+        unitIds:
+          type: array
+          items:
+            type: string
+          description: Target specific units (mutually exclusive with communityId)
+          example: ["unit_123", "unit_456"]
+        charge:
+          type: object
+          required: [concept, amount, dueDate]
+          properties:
+            concept:
+              type: string
+              minLength: 1
+              maxLength: 200
+              example: "Monthly Maintenance"
+            amount:
+              type: number
+              format: float
+              minimum: 0.01
+              maximum: 999999.99
+              example: 150.00
+            dueDate:
+              type: string
+              format: date-time
+              example: "2024-02-01T00:00:00Z"
+
+    CreatePaymentRequest:
+      type: object
+      required: [chargeId, amount, method]
+      properties:
+        chargeId:
+          type: string
+          example: "charge_123"
+        amount:
+          type: number
+          format: float
+          minimum: 0.01
+          maximum: 999999.99
+          example: 150.00
+        method:
+          type: string
+          enum: [TRANSFER, CASH, CHECK, OTHER]
+          example: "TRANSFER"
+        receiptUrl:
+          type: string
+          format: uri
+          example: "https://example.com/receipt.pdf"
+
+    # Response schemas
+    AuthResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            user:
+              $ref: '#/components/schemas/User'
+            token:
+              type: string
+              description: JWT authentication token
+              example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+
+    Error:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code
+              example: "VALIDATION_ERROR"
+            message:
+              type: string
+              description: Human-readable error message
+              example: "Invalid input data"
+            details:
+              type: object
+              description: Additional error context
+              example: { field: "email", reason: "Invalid format" }
+
+    UsersListResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            users:
+              type: array
+              items:
+                $ref: '#/components/schemas/User'
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+
+    UnitsListResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            units:
+              type: array
+              items:
+                $ref: '#/components/schemas/Unit'
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+
+    AreasListResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            areas:
+              type: array
+              items:
+                $ref: '#/components/schemas/Area'
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+
+    ReservationsListResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            reservations:
+              type: array
+              items:
+                $ref: '#/components/schemas/Reservation'
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+
+    AnnouncementsListResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            announcements:
+              type: array
+              items:
+                $ref: '#/components/schemas/Announcement'
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+
+    ChargesListResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            charges:
+              type: array
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/Charge'
+                  - type: object
+                    properties:
+                      totalPaid:
+                        type: number
+                        format: float
+                        description: Total amount paid for this charge
+                        example: 75.00
+                      remainingAmount:
+                        type: number
+                        format: float
+                        description: Remaining balance to be paid
+                        example: 75.00
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+
+    PaymentsListResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            payments:
+              type: array
+              items:
+                $ref: '#/components/schemas/Payment'
+            pagination:
+              $ref: '#/components/schemas/Pagination'
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        pageSize:
+          type: integer
+          example: 20
+        totalCount:
+          type: integer
+          example: 150
+        totalPages:
+          type: integer
+          example: 8
+
+  responses:
+    BadRequest:
+      description: Bad request - validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validation_error:
+              summary: Validation failed
+              value:
+                ok: false
+                error:
+                  code: "VALIDATION_ERROR"
+                  message: "Invalid input data"
+                  details:
+                    field: "email"
+                    reason: "Invalid format"
+
+    Unauthorized:
+      description: Authentication required or token invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            missing_token:
+              summary: No authentication token
+              value:
+                ok: false
+                error:
+                  code: "UNAUTHORIZED"
+                  message: "Authentication required"
+            invalid_token:
+              summary: Invalid or expired token
+              value:
+                ok: false
+                error:
+                  code: "UNAUTHORIZED"
+                  message: "Invalid or expired token"
+
+    Forbidden:
+      description: Access denied - insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            permission_denied:
+              summary: User lacks required role
+              value:
+                ok: false
+                error:
+                  code: "FORBIDDEN"
+                  message: "You do not have permission to perform this action"
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            resource_missing:
+              summary: Resource doesn't exist
+              value:
+                ok: false
+                error:
+                  code: "NOT_FOUND"
+                  message: "The requested resource was not found"
