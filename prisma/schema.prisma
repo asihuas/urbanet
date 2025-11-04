@@ -168,7 +168,7 @@ model Charge {
 model Payment {
   id         String        @id @default(cuid())
   chargeId   String
-  amount     Decimal       @db.Decimal(10, 2)
+  amount     Float // Use Float for SQLite
   paidAt     DateTime      @default(now())
   method     String
   receiptUrl String?
